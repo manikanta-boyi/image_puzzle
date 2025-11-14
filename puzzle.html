@@ -125,7 +125,7 @@
     const newGameBtn = document.getElementById('newGameBtn');
     const messageBox = document.getElementById('messageBox');
 
-    // --- NEW: Image Configuration ---
+    // --- Image Configuration ---
     // IMPORTANT: Make sure these file paths are correct relative to your HTML file.
     // They should be inside a folder named 'images' next to this HTML file.
     const IMAGE_PATHS = [
@@ -331,6 +331,9 @@
         });
     }
 
+    /**
+     * MODIFIED: Removed the "SOLVED!" text drawing from the canvas.
+     */
     function drawGame() {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
 
@@ -357,18 +360,7 @@
         // Draw the pieces
         drawPieces();
 
-        // If solved, overlay a celebratory effect
-        if (isSolved) {
-             ctx.save();
-             ctx.fillStyle = 'rgba(166, 227, 161, 0.15)';
-             ctx.fillRect(refGridX, refGridY, puzzleWidth, puzzleWidth);
-             ctx.font = '60px Inter';
-             ctx.fillStyle = '#a6e3a1';
-             ctx.textAlign = 'center';
-             ctx.textBaseline = 'middle';
-             ctx.fillText('SOLVED!', refGridX + puzzleWidth / 2, refGridY + puzzleWidth / 2);
-             ctx.restore();
-        }
+        // The solved message is now only in the HTML messageBox, keeping the canvas image clean.
     }
 
     // ------------------- Event Handlers (Unchanged) -------------------
@@ -445,7 +437,7 @@
         drawGame();
     }
     
-    // --- NEW: Game Initialization Logic ---
+    // ------------------- Game Initialization Logic (Unchanged) -------------------
 
     function setupEventListeners() {
         // Mouse Events
