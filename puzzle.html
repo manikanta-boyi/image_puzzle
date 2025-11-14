@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Image Puzzle Game</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        /* Custom CSS for Game Aesthetics */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #1e1e2e; /* Dark background */
+            color: #cdd6f4; /* Light text */
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px;
+        }
+
+        .game-container {
+            background-color: #313244; /* Slightly lighter card background */
+            padding: 25px;
+            border-radius: 16px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+            max-width: 1000px;
+            width: 95%;
+            text-align: center;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        h1 {
+            font-size: 2.5rem;
+            color: #a6e3a1; /* Accent color */
+            margin-bottom: 5px;
+        }
+
+        p {
+            margin-top: 0;
+            margin-bottom: 20px;
+            color: #bac2de;
+        }
+
+        canvas {
+            display: block;
+            border: 4px solid #89b4fa; /* Frame color */
+            border-radius: 12px;
+            background-color: #45475a; /* Canvas background */
+            touch-action: none; /* Prevents default mobile scrolling */
+            cursor: grab;
+            width: 100%;
+            height: auto;
+        }
+
+        .controls {
+            display: flex;
+            justify-content: center;
+            gap: 15px;
+        }
+
+        .btn {
+            background-color: #fab387; /* Button color */
+            color: #1e1e2e;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 8px;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: background-color 0.2s, transform 0.1s, box-shadow 0.2s;
+            font-weight: bold;
+            box-shadow: 0 4px #e6915e; /* Button shadow */
+        }
+
+        .btn:hover {
+            background-color: #f9b897;
+            box-shadow: 0 2px #e6915e;
+            transform: translateY(2px);
+        }
+
+        .btn:active {
+            background-color: #e6915e;
+            box-shadow: none;
+            transform: translateY(4px);
+        }
+
+        #messageBox {
+            min-height: 30px;
+            color: #f38ba8;
+            font-weight: bold;
+            margin-top: 10px;
+        }
+
+        /* Responsive adjustments */
+        @media (max-width: 768px) {
+            h1 {
+                font-size: 2rem;
+            }
+            .game-container {
+                padding: 15px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div class="game-container">
+    <h1>Image Puzzle Challenge</h1>
+    <p>Drag the scrambled pieces on the right to the correct slots on the grid on the left (4x4).</p>
+
+    <canvas id="puzzleCanvas" width="900" height="450"></canvas>
+
+    <div id="messageBox"></div>
+
+    <div class="controls">
+        <button id="newGameBtn" class="btn">New Puzzle</button>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('puzzleCanvas');
+    const ctx = canvas.getContext('2d');
+    const newGameBtn = document.getElementById('newGameBtn');
+    const messageBox = document.getElementById('messageBox');
+
+    // --- NEW: Image Configuration ---
+    // IMPORTANT: Make sure these file paths are correct relative to your HTML file.
+    // They should be inside a folder named 'images' next to this HTML file.
+    const IMAGE_PATHS = [
+        'images/image1.jpg',
+        'images/image2.png',
+        'images/image3.jpg',
+        // Add more image files here!
+    ];
+
+    const DEFAULT_URL = 'https://placehold.co/800x800/89b4fa/1e1e2e?text=No+Images+Found';
+    let currentImageUrl = ''; 
+
+    // Puzzle configuration
+    const GRID_SIZE = 4; // 4x4 grid
+    const NUM_PIECES = GRID_SIZE * GRID_SIZE;
+    const SNAP_TOLERANCE = 20; // Pixels to snap into place
+
+    let img = new Image();
+    let pieces = [];
+    let pieceSize = 0;
+    let draggingPiece = null;
+    let offsetX = 0;
+    let offsetY = 0;
+    let isSolved = false;
+    let isImageLoaded = false;
+
+    // Dimensions will be calculated dynamically based on canvas size
+    let refX, piecesX, puzzleWidth, refGridX, refGridY, pieceSpawnY;
+
+    // ------------------- Utility Functions -------------------
+
+    function selectRandomImage() {
+        if (IMAGE_PATHS.length === 0) {
+            console.error("No image paths defined. Using default placeholder.");
+            return DEFAULT_URL;
+        }
+        const randomIndex = Math.floor(Math.random() * IMAGE_PATHS.length);
+        return IMAGE_PATHS[randomIndex];
+    }
+
+    function getCanvasRect() {
+        return canvas.getBoundingClientRect();
+    }
+
+    // Handles the resize and recalculates positions
+    function adjustCanvasDimensions() {
+        const internalWidth = 900;
+        const internalHeight = 450;
+        canvas.width = internalWidth;
+        canvas.height = internalHeight;
+
+        // The canvas is split: Left half for reference, Right half for scrambled pieces
+        puzzleWidth = internalHeight; // The square side length of the puzzle area
+        refX = 0; // Reference grid starts at the left edge
+        piecesX = puzzleWidth + 50; // Scrambled pieces start 50px gap after the reference grid
+
+        refGridX = refX + (internalHeight - puzzleWidth) / 2;
+        refGridY = 0;
+        pieceSize = puzzleWidth / GRID_SIZE;
+        pieceSpawnY = 50; // Vertical offset for scrambled pieces
+    }
+
+    // Converts client coordinates (mouse) to canvas coordinates
+    function getMousePos(e) {
+        const rect = getCanvasRect();
+        const clientX = e.clientX || e.touches[0].clientX;
+        const clientY = e.clientY || e.touches[0].clientY;
+
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+
+        return {
+            x: (clientX - rect.left) * scaleX,
+            y: (clientY - rect.top) * scaleY
+        };
+    }
+
+    // ------------------- Game Logic -------------------
+
+    function initPieces() {
+        pieces = [];
+        // Use the actual image dimensions for source calculation
+        const originalPieceSizeX = img.width / GRID_SIZE;
+        const originalPieceSizeY = img.height / GRID_SIZE; 
+        
+        for (let i = 0; i < NUM_PIECES; i++) {
+            const col = i % GRID_SIZE;
+            const row = Math.floor(i / GRID_SIZE);
+
+            // Source (s) - where to cut from the original image
+            const sx = col * originalPieceSizeX;
+            const sy = row * originalPieceSizeY;
+
+            // Destination (d) - where it should snap on the reference grid
+            const dx = refGridX + col * pieceSize;
+            const dy = refGridY + row * pieceSize;
+
+            // Initial scrambled position (currentDx/Dy) - confined to the right half
+            const scrambleAreaWidth = canvas.width - piecesX - pieceSize;
+            const scrambleAreaHeight = canvas.height - pieceSpawnY - pieceSize;
+            
+            const scrambleXOffset = Math.random() * scrambleAreaWidth;
+            const scrambleYOffset = Math.random() * scrambleAreaHeight;
+
+            const initialDx = piecesX + scrambleXOffset;
+            const initialDy = pieceSpawnY + scrambleYOffset;
+
+            pieces.push({
+                id: i,
+                sx: sx,
+                sy: sy,
+                sw: originalPieceSizeX,
+                sh: originalPieceSizeY,
+                dx: dx,
+                dy: dy,
+                dw: pieceSize,
+                dh: pieceSize,
+                currentDx: initialDx,
+                currentDy: initialDy,
+                isSolved: false
+            });
+        }
+    }
+
+    function checkSolution() {
+        let allSolved = true;
+        for (const piece of pieces) {
+            if (!piece.isSolved) {
+                allSolved = false;
+                break;
+            }
+        }
+        isSolved = allSolved;
+        if (isSolved) {
+            messageBox.textContent = "🏆 Congratulations! You solved the puzzle! 🏆";
+            drawGame();
+        }
+    }
+
+    // ------------------- Drawing Functions -------------------
+
+    function drawReferenceGrid() {
+        ctx.save();
+        // Draw the reference image (faded)
+        ctx.globalAlpha = 0.2;
+        // Draw the whole image into the puzzle square area
+        ctx.drawImage(img, 0, 0, img.width, img.height, refGridX, refGridY, puzzleWidth, puzzleWidth);
+        ctx.globalAlpha = 1.0;
+
+        // Draw the grid lines
+        ctx.strokeStyle = '#cdd6f4';
+        ctx.lineWidth = 1;
+
+        for (let i = 0; i <= GRID_SIZE; i++) {
+            // Vertical lines
+            ctx.beginPath();
+            ctx.moveTo(refGridX + i * pieceSize, refGridY);
+            ctx.lineTo(refGridX + i * pieceSize, refGridY + puzzleWidth);
+            ctx.stroke();
+
+            // Horizontal lines
+            ctx.beginPath();
+            ctx.moveTo(refGridX, refGridY + i * pieceSize);
+            ctx.lineTo(refGridX + puzzleWidth, refGridY + i * pieceSize);
+            ctx.stroke();
+        }
+
+        ctx.restore();
+    }
+
+    function drawPieces() {
+        // Draw solved pieces first
+        pieces.filter(p => p.isSolved).forEach(p => {
+            // Draw solved piece perfectly aligned to the grid
+            ctx.drawImage(img, p.sx, p.sy, p.sw, p.sh, p.dx, p.dy, p.dw, p.dh);
+        });
+
+        // Draw unsolved and currently dragging piece last
+        const unsolvedPieces = pieces.filter(p => !p.isSolved && p !== draggingPiece);
+        const piecesToDraw = draggingPiece ? [...unsolvedPieces, draggingPiece] : unsolvedPieces;
+
+        piecesToDraw.forEach(p => {
+            // Draw piece shadow if not solved
+            if (!p.isSolved) {
+                ctx.save();
+                ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
+                ctx.shadowBlur = p === draggingPiece ? 20 : 10;
+                ctx.shadowOffsetX = 5;
+                ctx.shadowOffsetY = 5;
+            }
+
+            // Draw the actual piece (using currentDx/Dy)
+            ctx.drawImage(img, p.sx, p.sy, p.sw, p.sh, p.currentDx, p.currentDy, p.dw, p.dh);
+
+            // Draw a border
+            ctx.strokeStyle = p === draggingPiece ? '#f38ba8' : '#cdd6f4';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(p.currentDx, p.currentDy, p.dw, p.dh);
+
+            if (!p.isSolved) {
+                ctx.restore();
+            }
+        });
+    }
+
+    function drawGame() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        if (!isImageLoaded) {
+             ctx.font = '30px Inter';
+             ctx.fillStyle = '#f38ba8';
+             ctx.textAlign = 'center';
+             ctx.textBaseline = 'middle';
+             ctx.fillText('Loading Puzzle...', canvas.width / 2, canvas.height / 2);
+             return;
+        }
+
+        // Draw the reference area
+        drawReferenceGrid();
+
+        // Draw a separator line
+        ctx.strokeStyle = '#cdd6f4';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(puzzleWidth + 25, 10);
+        ctx.lineTo(puzzleWidth + 25, canvas.height - 10);
+        ctx.stroke();
+
+        // Draw the pieces
+        drawPieces();
+
+        // If solved, overlay a celebratory effect
+        if (isSolved) {
+             ctx.save();
+             ctx.fillStyle = 'rgba(166, 227, 161, 0.15)';
+             ctx.fillRect(refGridX, refGridY, puzzleWidth, puzzleWidth);
+             ctx.font = '60px Inter';
+             ctx.fillStyle = '#a6e3a1';
+             ctx.textAlign = 'center';
+             ctx.textBaseline = 'middle';
+             ctx.fillText('SOLVED!', refGridX + puzzleWidth / 2, refGridY + puzzleWidth / 2);
+             ctx.restore();
+        }
+    }
+
+    // ------------------- Event Handlers (Unchanged) -------------------
+
+    function onMouseDown(e) {
+        if (isSolved || !isImageLoaded) return;
+
+        const pos = getMousePos(e);
+
+        // Reverse iterate to pick up the top-most piece
+        for (let i = pieces.length - 1; i >= 0; i--) {
+            const p = pieces[i];
+
+            if (p.isSolved) continue; // Cannot drag solved pieces
+
+            if (pos.x > p.currentDx && pos.x < p.currentDx + p.dw &&
+                pos.y > p.currentDy && pos.y < p.currentDy + p.dh) {
+
+                draggingPiece = p;
+
+                // Calculate offset from mouse position to top-left corner of the piece
+                offsetX = pos.x - p.currentDx;
+                offsetY = pos.y - p.currentDy;
+
+                // Move the dragging piece to the end of the array to ensure it is drawn on top
+                pieces.splice(i, 1);
+                pieces.push(draggingPiece);
+
+                canvas.style.cursor = 'grabbing';
+                drawGame();
+                return;
+            }
+        }
+    }
+
+    function onMouseMove(e) {
+        if (!draggingPiece) return;
+
+        const pos = getMousePos(e);
+
+        // Update the piece's position
+        draggingPiece.currentDx = pos.x - offsetX;
+        draggingPiece.currentDy = pos.y - offsetY;
+
+        drawGame();
+    }
+
+    function onMouseUp() {
+        if (!draggingPiece) return;
+
+        // Check if the piece is close enough to its correct destination
+        const correctX = draggingPiece.dx;
+        const correctY = draggingPiece.dy;
+        const currentX = draggingPiece.currentDx;
+        const currentY = draggingPiece.currentDy;
+
+        if (Math.abs(currentX - correctX) < SNAP_TOLERANCE &&
+            Math.abs(currentY - correctY) < SNAP_TOLERANCE) {
+
+            // Snap the piece into place
+            draggingPiece.currentDx = correctX;
+            draggingPiece.currentDy = correctY;
+            draggingPiece.isSolved = true;
+            messageBox.textContent = `Piece snapped into place!`;
+        } else {
+            // Not solved
+            messageBox.textContent = "";
+        }
+
+        draggingPiece = null;
+        canvas.style.cursor = 'grab';
+
+        checkSolution();
+        drawGame();
+    }
+    
+    // --- NEW: Game Initialization Logic ---
+
+    function setupEventListeners() {
+        // Mouse Events
+        canvas.addEventListener('mousedown', onMouseDown);
+        canvas.addEventListener('mousemove', onMouseMove);
+        canvas.addEventListener('mouseup', onMouseUp);
+
+        // Touch Events
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault(); 
+            onMouseDown(e);
+        }, { passive: false });
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            onMouseMove(e);
+        }, { passive: false });
+        canvas.addEventListener('touchend', onMouseUp);
+
+        newGameBtn.addEventListener('click', newGame);
+        window.addEventListener('resize', () => {
+             adjustCanvasDimensions();
+             drawGame();
+        });
+    }
+
+    // The function called when 'New Puzzle' is pressed or the game starts
+    function newGame() {
+        currentImageUrl = selectRandomImage();
+        isImageLoaded = false;
+        isSolved = false;
+        messageBox.textContent = "Loading new puzzle...";
+        
+        // Clear the canvas and assign the new source, which triggers img.onload
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        img.src = currentImageUrl; 
+    }
+
+    // This runs AFTER the image has successfully loaded
+    img.onload = function() {
+        isImageLoaded = true;
+        adjustCanvasDimensions(); // Recalculate based on canvas size
+        initPieces(); // Create puzzle pieces based on the newly loaded image dimensions
+        messageBox.textContent = `New puzzle started using: ${currentImageUrl.split('/').pop()}`;
+        drawGame();
+    };
+
+    img.onerror = function() {
+        isImageLoaded = false;
+        messageBox.textContent = "Error loading image. Check your 'images' folder and file names.";
+        drawGame();
+    }
+
+    // Initial setup when the window loads
+    window.onload = function() {
+        // Set up the listeners once
+        setupEventListeners(); 
+        // Start the first game
+        newGame(); 
+    }
+</script>
+
+</body>
+</html>
